@@ -1,6 +1,6 @@
 import streamlit as st
 import pandas as pd
-from app.data.scanner import get_ticker_data, compute_technicals, get_fundamentals
+from app.data.scanner import get_ticker_data, compute_technicals, get_fundamentals, get_universe
 from app.agents.specialists import run_recon
 from app.portfolio import paper
 
@@ -9,7 +9,6 @@ st.markdown("""
 <style>
     .stApp { background-color: #070708; color: #F3F1EC; }
     h1, h2, h3 { color: #C47A3A; }
-    .metric-card { background: #12161A; padding: 1rem; border-radius: 8px; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -17,8 +16,25 @@ st.title("Stock Recon")
 st.caption("Multi-agent scanner · Judge + Critic · Paper trading")
 
 # Sidebar
-st.sidebar.header("Scan")
-tickers_input = st.sidebar.text_area("Tickers (comma or newline)", "AAPL, MSFT, NVDA, TSLA, AMZN", height=100)
+st.sidebar.header("Mode")
+mode = st.sidebar.radio(
+    "Strategy",
+    ["balanced", "long_term", "short_term"],
+    format_func=lambda x: {
+        "balanced": "Balanced (1-3 mo)",
+        "long_term": "Long-term (2+ months)",
+        "short_term": "Short-term / Day-Swing",
+    }[x],
+)
+
+use_universe = st.sidebar.checkbox("Scan built-in universe", value=True)
+tickers_input = st.sidebar.text_area(
+    "Or enter custom tickers",
+    "AAPL, MSFT, NVDA" if not use_universe else "",
+    height=80,
+    disabled=use_universe,
+)
+
 run_scan = st.sidebar.button("Run Recon", type="primary")
 
 st.sidebar.header("Paper Portfolio")
@@ -26,26 +42,30 @@ portfolio = paper.load_portfolio()
 st.sidebar.metric("Cash", f"${portfolio['cash']:,.0f}")
 st.sidebar.metric("Positions", len(portfolio["positions"]))
 
-# Main
 if run_scan or "results" not in st.session_state:
-    tickers = [t.strip().upper() for t in tickers_input.replace("\n", ",").split(",") if t.strip()]
+    if use_universe:
+        tickers = get_universe(mode)
+    else:
+        tickers = [t.strip().upper() for t in tickers_input.replace("\n", ",").split(",") if t.strip()]
     results = []
-    progress = st.progress(0)
+    progress = st.progress(0, text="Scanning...")
     for i, t in enumerate(tickers):
         try:
             hist, info = get_ticker_data(t)
             tech = compute_technicals(hist)
             fund = get_fundamentals(info)
-            recon = run_recon(t, tech, fund)
+            recon = run_recon(t, tech, fund, mode=mode)
             results.append(recon)
         except Exception as e:
             st.warning(f"{t}: {e}")
-        progress.progress((i + 1) / len(tickers))
+        progress.progress((i + 1) / max(len(tickers), 1))
     st.session_state["results"] = results
+    st.session_state["mode"] = mode
     progress.empty()
 
 if "results" in st.session_state and st.session_state["results"]:
-    # Summary table
+    current_mode = st.session_state.get("mode", mode)
+    st.subheader(f"Ranked Opportunities — {current_mode.replace('_', ' ').title()}")
     rows = []
     for r in st.session_state["results"]:
         v = r["verdict"]
@@ -58,14 +78,12 @@ if "results" in st.session_state and st.session_state["results"]:
             "Price": r["raw"]["tech"].get("price"),
         })
     df = pd.DataFrame(rows).sort_values("Score", ascending=False)
-    st.subheader("Ranked Opportunities")
     st.dataframe(df, use_container_width=True, hide_index=True)
 
-    # Detail cards
-    st.subheader("Agent Reports")
+    st.subheader("Agent Reports & Explanations")
     for r in sorted(st.session_state["results"], key=lambda x: x["verdict"]["avg_score"], reverse=True):
         v = r["verdict"]
-        with st.expander(f"{r['ticker']} — {v['action']} ({v['confidence']}% confidence)"):
+        with st.expander(f"{r['ticker']} — {v['action']} ({v['confidence']}% confidence) | {v['horizon']}"):
             cols = st.columns(3)
             for i, rep in enumerate(v["reports"]):
                 with cols[i % 3]:
@@ -73,15 +91,14 @@ if "results" in st.session_state and st.session_state["results"]:
                     for n in rep["notes"]:
                         st.caption(f"• {n}")
             st.markdown(f"**Judge:** {v['reasoning']}")
-            st.markdown(f"**Horizon:** {v['horizon']}")
+            st.markdown(f"**Suggested horizon:** {v['horizon']}")
             st.markdown("**Critic:**")
             for c in r["critic"]["critiques"]:
                 st.info(c)
 
-            # One-tap paper trade
             price = r["raw"]["tech"].get("price") or 0
             if price > 0:
-                shares = st.number_input(f"Shares of {r['ticker']}", min_value=1, value=10, key=f"shares_{r['ticker']}")
+                shares = st.number_input(f"Shares of {r['ticker']}", min_value=0.1, value=1.0, step=0.1, key=f"shares_{r['ticker']}")
                 c1, c2 = st.columns(2)
                 if c1.button(f"Buy {r['ticker']}", key=f"buy_{r['ticker']}"):
                     ok, msg = paper.buy(r["ticker"], shares, price)
@@ -90,12 +107,9 @@ if "results" in st.session_state and st.session_state["results"]:
                     ok, msg = paper.sell(r["ticker"], shares, price)
                     st.success(msg) if ok else st.error(msg)
 
-# Portfolio view
 st.subheader("Paper Portfolio")
 if portfolio["positions"]:
-    pos_rows = []
-    for t, pos in portfolio["positions"].items():
-        pos_rows.append({"Ticker": t, "Shares": pos["shares"], "Avg Cost": f"${pos['avg_cost']:.2f}"})
+    pos_rows = [{"Ticker": t, "Shares": pos["shares"], "Avg Cost": f"${pos['avg_cost']:.2f}"} for t, pos in portfolio["positions"].items()]
     st.dataframe(pd.DataFrame(pos_rows), hide_index=True)
 else:
     st.info("No open positions yet.")
