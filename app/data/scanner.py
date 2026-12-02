@@ -3,8 +3,19 @@ import pandas as pd
 import numpy as np
 from datetime import datetime, timedelta
 
+# Small starter universes. Expand later with real screeners.
+LARGE_CAP = [
+    "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "BRK-B",
+    "UNH", "JNJ", "V", "XOM", "JPM", "WMT", "PG", "MA", "HD", "CVX",
+    "ABBV", "PEP", "KO", "COST", "AVGO", "MRK", "BAC", "LLY"
+]
+
+GROWTH_WATCH = [
+    "NVDA", "AMD", "TSLA", "AMZN", "META", "GOOGL", "AVGO", "CRM",
+    "NOW", "SNOW", "PLTR", "CRWD", "NET", "DDOG", "ZS", "SHOP"
+]
+
 def get_ticker_data(ticker: str, period: str = "6mo"):
-    """Pull price history + basic fundamentals."""
     stock = yf.Ticker(ticker)
     hist = stock.history(period=period)
     info = stock.info or {}
@@ -14,16 +25,13 @@ def compute_technicals(hist: pd.DataFrame):
     if hist.empty or len(hist) < 20:
         return {}
     close = hist["Close"]
-    # Simple moving averages
     sma_20 = close.rolling(20).mean().iloc[-1]
     sma_50 = close.rolling(50).mean().iloc[-1] if len(close) >= 50 else None
-    # RSI (14)
     delta = close.diff()
     gain = (delta.where(delta > 0, 0)).rolling(14).mean()
     loss = (-delta.where(delta < 0, 0)).rolling(14).mean()
     rs = gain / loss
     rsi = 100 - (100 / (1 + rs)).iloc[-1]
-    # Momentum
     pct_change_1m = (close.iloc[-1] / close.iloc[-21] - 1) * 100 if len(close) >= 21 else None
     return {
         "price": float(close.iloc[-1]),
@@ -44,3 +52,10 @@ def get_fundamentals(info: dict):
         "industry": info.get("industry"),
         "summary": info.get("longBusinessSummary", "")[:500],
     }
+
+def get_universe(mode: str = "balanced"):
+    if mode == "long_term":
+        return LARGE_CAP
+    if mode == "short_term":
+        return GROWTH_WATCH + ["AAPL", "MSFT", "AMD", "COIN", "MARA", "RIOT"]
+    return LARGE_CAP[:12]
