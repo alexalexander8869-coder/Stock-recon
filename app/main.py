@@ -81,7 +81,8 @@ if "results" in st.session_state and st.session_state["results"]:
     st.dataframe(df, use_container_width=True, hide_index=True)
 
     st.subheader("Agent Reports & Explanations")
-    for r in sorted(st.session_state["results"], key=lambda x: x["verdict"]["avg_score"], reverse=True):
+    sorted_results = sorted(st.session_state["results"], key=lambda x: x["verdict"]["avg_score"], reverse=True)
+    for idx, r in enumerate(sorted_results):
         v = r["verdict"]
         with st.expander(f"{r['ticker']} — {v['action']} ({v['confidence']}% confidence) | {v['horizon']}"):
             cols = st.columns(3)
@@ -98,12 +99,18 @@ if "results" in st.session_state and st.session_state["results"]:
 
             price = r["raw"]["tech"].get("price") or 0
             if price > 0:
-                shares = st.number_input(f"Shares of {r['ticker']}", min_value=0.1, value=1.0, step=0.1, key=f"shares_{r['ticker']}")
+                shares = st.number_input(
+                    f"Shares of {r['ticker']}",
+                    min_value=0.1,
+                    value=1.0,
+                    step=0.1,
+                    key=f"shares_{r['ticker']}_{idx}"
+                )
                 c1, c2 = st.columns(2)
-                if c1.button(f"Buy {r['ticker']}", key=f"buy_{r['ticker']}"):
+                if c1.button(f"Buy {r['ticker']}", key=f"buy_{r['ticker']}_{idx}"):
                     ok, msg = paper.buy(r["ticker"], shares, price)
                     st.success(msg) if ok else st.error(msg)
-                if c2.button(f"Sell {r['ticker']}", key=f"sell_{r['ticker']}"):
+                if c2.button(f"Sell {r['ticker']}", key=f"sell_{r['ticker']}_{idx}"):
                     ok, msg = paper.sell(r["ticker"], shares, price)
                     st.success(msg) if ok else st.error(msg)
 
