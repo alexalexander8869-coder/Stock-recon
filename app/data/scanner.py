@@ -55,7 +55,16 @@ def get_fundamentals(info: dict):
 
 def get_universe(mode: str = "balanced"):
     if mode == "long_term":
-        return LARGE_CAP
-    if mode == "short_term":
-        return GROWTH_WATCH + ["AAPL", "MSFT", "AMD", "COIN", "MARA", "RIOT"]
-    return LARGE_CAP[:12]
+        tickers = LARGE_CAP
+    elif mode == "short_term":
+        tickers = GROWTH_WATCH + ["AAPL", "MSFT", "COIN", "MARA", "RIOT"]
+    else:
+        tickers = LARGE_CAP[:12]
+    # Deduplicate while preserving order
+    seen = set()
+    unique = []
+    for t in tickers:
+        if t not in seen:
+            seen.add(t)
+            unique.append(t)
+    return unique
